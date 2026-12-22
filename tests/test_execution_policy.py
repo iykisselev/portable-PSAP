@@ -99,6 +99,26 @@ class ExecutionPolicyTests(unittest.TestCase):
                 resource_runtime_minutes("stage_cadd_snv", [resource], 2),
             )
 
+    def test_cohort_report_memory_follows_the_number_of_genomes(self) -> None:
+        def requested(genomes: int, attempt: int = 1) -> int:
+            per_genome = [
+                f"missing/{folder}/{index}.tsv.gz"
+                for folder in ("candidates", "annotated")
+                for index in range(genomes)
+            ]
+            files = [*per_genome, "missing/controls.gz", "missing/statuses.gz"]
+            # A generator may be read only once.
+            return resource_mem_mb("build_cohort_report", iter(files), attempt)
+
+        self.assertEqual(16150, requested(0))
+        self.assertEqual(31150, requested(100))
+        self.assertEqual(2 * 31150, requested(100, attempt=2))
+        # Peak MB measured on genome-wide-sized genomes, and 30% above it.
+        for genomes, measured in ((12, 1270), (40, 4055), (100, 10793)):
+            self.assertGreater(requested(genomes), 1.3 * measured)
+        # The same rate still fits where the baseline no longer matters.
+        self.assertGreater(requested(5000), 1.3 * 108 * 5000)
+
     def test_fixed_policies_do_not_gain_retry_scaling(self) -> None:
         callbacks = policy_resources("apply_psap")
 

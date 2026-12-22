@@ -123,6 +123,7 @@ What the manifest needs:
 | `bindings.reference.cadd.snv` / `.indel` | CADD tables whose first six columns are `Chrom Pos Ref Alt RawScore PHRED`. The indel table is needed when `model.include_indels: true`. |
 | `bindings.reference.exclusions` | Optional exclusion sets, keyed by the IDs in `config/config.yaml` (`encode-hg38-blacklist-v2`, `par-regions`). Each one is a BED, a TSV (intervals or exact alleles) or a VCF. A variant is dropped if any part of its REF span overlaps an excluded interval. |
 | `bindings.reference.lookup_source` | `{type: bundle, directory: <path to bundle/>}` |
+| `report.partition_aggregation` | Optional. Weights for combining the partitions; see [Weighted ACAT](#weighted-acat). Without it, partitions count equally. |
 | `model.include_indels`, `model.hemizygote` | These must match the bundle. The bundle also fixes the assembly, the partitions and the score grid, and apply cannot override them. |
 
 Apply mode can create source indexes (`.tbi`/`.csi`) for the VCF and tabular
@@ -152,6 +153,33 @@ outside `outdir`.
 6. **Reporting.** Each affected candidate is matched to controls carrying the
    identical allele in the same gene and partition. The partition PSAPs are
    then combined per individual, gene and model with ACAT.
+
+### Weighted ACAT
+
+By default, the partitions that have a compatible variant count equally. A
+strong coding result is then diluted by weak non-coding ones, and genes with
+only a non-coding variant compete at full strength. To favour one partition,
+set weights in the run manifest:
+
+```yaml
+report:
+  partition_aggregation:
+    weights: {cds: 0.95, intronic: 0.025, regulatory: 0.025}
+    input_cap: 0.99  # default
+```
+
+- Name every partition of the bundle. Only the ratios matter.
+- A partition keeps its weight when it has a null for the gene but no
+  compatible variant. In the example, a gene with only an intronic variant
+  gets about 40 times its intronic PSAP.
+- Partition PSAPs above `input_cap` count as `input_cap`, so a value near 1
+  cannot cancel a strong one.
+- A partition PSAP of exactly 0 still gives 0, whatever its weight.
+
+`cohort_summary.tsv.gz` then has `aggregation_method` `weighted_ACAT`, and
+`report_metadata.json` records the weights. The equal-weight values stay in
+`aggregation_diagnostics.tsv.gz` as `raw_ACAT_PSAP`. Changing the weights only
+reruns the cohort report.
 
 ## Generating a bundle
 
@@ -253,11 +281,11 @@ failed check.
 
 | File | One row per | Key columns |
 | --- | --- | --- |
-| `cohort_summary.tsv.gz` | affected individual × gene × model | `PSAP` (ACAT across partitions), `aggregation_status`, configured/eligible/contributing partition counts, per-partition PSAPs as JSON |
+| `cohort_summary.tsv.gz` | affected individual × gene × model | `PSAP` (ACAT across partitions, equal or [weighted](#weighted-acat)), `aggregation_status`, configured/eligible/contributing partition counts, per-partition PSAPs as JSON |
 | `cohort_candidates.tsv.gz` | affected candidate variant | `candidate_id`, `pid`, `unit`, `partition_id`, `model`, `variant_key`, `PSAP`, `control_count`, `control_pids` |
 | `control_variants.tsv.gz` | control × carried variant × compatible model | `pid`, `unit`, `partition_id`, `model`, `variant_key`, `PSAP` |
 | `partitions/<id>.summary.tsv.gz` | per-partition evidence for affected individuals | |
-| `endpoint_diagnostics.tsv.gz`, `aggregation_diagnostics.tsv.gz` | | Raw and mid-p diagnostics for calibration work. The production result uses raw survival probabilities. |
+| `endpoint_diagnostics.tsv.gz`, `aggregation_diagnostics.tsv.gz` | | Raw and mid-p diagnostics for calibration work, always with equal weights. The default result uses raw survival probabilities. |
 | `report_metadata.json` | | serialization details |
 
 Start with `cohort_summary` to rank genes per individual. Then use

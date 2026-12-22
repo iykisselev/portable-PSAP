@@ -15,7 +15,7 @@ import math
 from pathlib import Path
 import re
 from types import MappingProxyType
-from typing import Any, Mapping, TypeVar
+from typing import Any, Mapping, Sequence, TypeVar
 
 from generation_resource_policy import check_generation_index_binding
 from config_validation import ConfigurationValidationError, validate_configuration
@@ -388,6 +388,10 @@ class ReportPlan:
     candidate_id_separator: str
     candidate_id_ordinal_width: int
     deduplicate_controls: bool
+    # Weighted ACAT: one weight per bundle partition, in bundle order. None keeps
+    # equal weights among the partitions that contribute.
+    partition_weights: tuple[float, ...] | None = None
+    acat_input_cap: float | None = None
 
 
 @dataclass(frozen=True)
@@ -1028,9 +1032,33 @@ def _generation_settings(
     return settings
 
 
-def _report_plan(config: Mapping[str, Any]) -> ReportPlan:
+def _partition_aggregation(
+    report_config: Mapping[str, Any], partition_ids: Sequence[str] | None
+) -> tuple[tuple[float, ...] | None, float | None]:
+    """Weights in bundle order and the input cap, or (None, None) if not set."""
+    settings = report_config.get("partition_aggregation")
+    if settings is None or partition_ids is None:
+        return None, None
+    key = "report.partition_aggregation"
+    settings = _mapping(settings, key)
+    weights = _mapping(settings.get("weights"), f"{key}.weights")
+    if set(weights) != set(partition_ids):
+        raise WorkflowPlanError(
+            f"{key}.weights must name every bundle partition exactly once: "
+            f"expected {', '.join(partition_ids)}; got {', '.join(weights)}"
+        )
+    values = tuple(float(weights[partition_id]) for partition_id in partition_ids)
+    if not all(math.isfinite(value) and value > 0 for value in values):
+        raise WorkflowPlanError(f"{key}.weights must be positive finite numbers")
+    return values, float(settings.get("input_cap", 0.99))
+
+
+def _report_plan(
+    config: Mapping[str, Any], partition_ids: Sequence[str] | None
+) -> ReportPlan:
     report_config = _mapping(config.get("report"), "report")
     candidate_id = _mapping(report_config.get("candidate_id"), "report.candidate_id")
+    weights, input_cap = _partition_aggregation(report_config, partition_ids)
     return ReportPlan(
         candidate_id_separator=_required(
             candidate_id.get("separator"), "report.candidate_id.separator"
@@ -1039,6 +1067,8 @@ def _report_plan(config: Mapping[str, Any]) -> ReportPlan:
             candidate_id.get("ordinal_width"), "report.candidate_id.ordinal_width", int
         ),
         deduplicate_controls=bool(report_config.get("deduplicate_controls", True)),
+        partition_weights=weights,
+        acat_input_cap=input_cap,
     )
 
 
@@ -1141,7 +1171,6 @@ def build_workflow_plan(config: Mapping[str, Any]) -> WorkflowPlan:
     model = _model_plan(normalized)
     settings = _generation_settings(normalized, mode, model)
     reference_metadata = _reference_metadata(normalized)
-    report = _report_plan(normalized)
 
     configured_reference: ReferenceBindings | None = None
     generation: GenerationPlan | None = None
@@ -1173,6 +1202,9 @@ def build_workflow_plan(config: Mapping[str, Any]) -> WorkflowPlan:
             model=model,
             settings=settings,
         )
+    report = _report_plan(
+        normalized, apply.lookup_source.partition_ids if apply else None
+    )
     return WorkflowPlan(
         mode=mode,
         output_root=output_root,

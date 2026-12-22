@@ -137,6 +137,10 @@ not impute a p-value for a partition without compatible evidence. The omnibus
 result therefore records configured, eligible, and contributing partition
 counts, together with the raw partition values and statuses.
 
+Partitions count equally unless `report.partition_aggregation` sets weights.
+With weights, a unit also pays for eligible partitions in which the individual
+has no compatible variant. See [weighted ACAT](../README.md#weighted-acat).
+
 ## Why bundles are certified
 
 A generated bundle is more than a set of lookup tables. It also contains
@@ -164,10 +168,12 @@ application cannot silently drift to different scopes.
   scheme, testing-unit/partition set, and model configuration.
 - Coverage and exclusions change the scientific denominator. Replacing either
   requires generating a new compatible bundle rather than reusing an old one.
-- ACAT combines the reported raw survival probabilities. Endpoint and mid-p
+- By default, ACAT combines the reported raw survival probabilities. Endpoint and mid-p
   diagnostics are emitted for evaluation, but a different production input
   policy requires calibration against real generated bundles and matched cohort
-  data before it can be adopted.
+  data before it can be adopted. Weighted ACAT is optional for the same reason:
+  its weights express how much non-coding evidence should count, not a
+  calibrated property of the bundle.
 
 For an end-to-end operational reference, see the
 [pipeline guide](pipeline.md). For implementation-level details, see the

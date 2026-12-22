@@ -65,6 +65,17 @@ properties:
         properties:
           separator: {type: string, minLength: 1}
           ordinal_width: {type: integer, minimum: 1}
+      partition_aggregation:
+        type: object
+        additionalProperties: false
+        required: [weights]
+        properties:
+          weights:
+            type: object
+            minProperties: 1
+            propertyNames: {$ref: "#/$defs/partition_id"}
+            additionalProperties: {type: number, exclusiveMinimum: 0}
+          input_cap: {type: number, exclusiveMinimum: 0.5, exclusiveMaximum: 1, default: 0.99}
   generation_settings:
     type: object
     additionalProperties: false

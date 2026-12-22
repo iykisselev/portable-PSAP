@@ -23,6 +23,8 @@ workflow_config <- function() {
     partition_ids = as.character(snakemake@params[["partition_ids"]]),
     affected_pids = as.character(snakemake@params[["affected_pids"]]),
     affected_sexes = as.character(snakemake@params[["affected_sexes"]]),
+    partition_weights = snakemake@params[["partition_weights"]],
+    input_cap = snakemake@params[["acat_input_cap"]],
     threads = snakemake@threads
   )
 }
@@ -37,7 +39,9 @@ if (exists("snakemake", inherits = FALSE)) {
     available_evidence = config$evidence,
     affected_pids = config$affected_pids,
     affected_sexes = config$affected_sexes,
-    partition_statuses = config$partition_statuses
+    partition_statuses = config$partition_statuses,
+    partition_weights = config$partition_weights,
+    input_cap = config$input_cap
   )
   write_tsv(triaged, config$output_candidates, threads = config$threads)
   write_tsv(reports$main, config$output_summary, threads = config$threads)
@@ -51,7 +55,7 @@ if (exists("snakemake", inherits = FALSE)) {
       threads = config$threads
     )
   }
-  jsonlite::write_json(list(
+  metadata <- list(
     schema_version = 1L,
     score_direction = "smaller_PSAP_is_stronger",
     partition_ids = as.list(config$partition_ids),
@@ -78,5 +82,31 @@ if (exists("snakemake", inherits = FALSE)) {
       main_rows = nrow(reports$main),
       partition_rows = vapply(reports$partitions, nrow, integer(1))
     )
-  ), config$output_report_metadata, auto_unbox = TRUE, digits = I(17), na = "null", pretty = TRUE)
+  )
+  if (!is.null(config$partition_weights)) {
+    metadata <- utils::modifyList(metadata, list(
+      aggregation_method = "weighted_ACAT",
+      aggregation_weights = "fixed_among_eligible_partitions",
+      aggregation_partition_weights = stats::setNames(
+        as.list(config$partition_weights), config$partition_ids
+      ),
+      aggregation_input_policy = "raw_survival_capped_v1",
+      aggregation_input_cap = config$input_cap,
+      aggregation_policy_status = "configured",
+      aggregation_policy_note = paste(
+        "Weights and input cap come from report.partition_aggregation. A partition",
+        "without a compatible variant keeps its weight if the unit has a null for it.",
+        "aggregation_diagnostics holds the equal-weight ACAT values for comparison."
+      ),
+      upper_tail_policy = "inputs_capped",
+      endpoint_statuses = list(
+        zero = c("zero_partition_psap", "zero_and_one_partition_psap"),
+        one = "single_partition_one"
+      )
+    ))
+  }
+  jsonlite::write_json(
+    metadata, config$output_report_metadata,
+    auto_unbox = TRUE, digits = I(17), na = "null", pretty = TRUE
+  )
 }

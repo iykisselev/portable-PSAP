@@ -35,6 +35,11 @@ report:
   candidate_id:
     separator: ":"  # text delimiter; separates patient, disease-model tag, and ordinal
     ordinal_width: 3  # decimal digits; zero-padded width of the per-model candidate ordinal
+  # Optional, off by default: weighted ACAT across partitions. Set it in the run
+  # manifest, because the weights must name every partition of the bundle.
+  # partition_aggregation:
+  #   weights: {cds: 0.95, intronic: 0.025, regulatory: 0.025}  # relative; only ratios matter
+  #   input_cap: 0.99  # largest partition PSAP that enters the combination
 
 # Provisional generator scope. Absence-policy and mutation conversion decisions
 # remain in the null-distribution contract and are not selected here.

@@ -99,7 +99,22 @@ PSAP per partition with the aggregated Cauchy association test (ACAT)
 group is `(pid, testing_unit_id, model)`; a missing or ineligible partition is
 reported with its status and does not receive an imputed p-value or ACAT weight.
 
-The current production input policy is raw survival probabilities. Endpoint and
+`report.partition_aggregation` optionally replaces the equal weights. With
+weights `w_i`, the statistic is
+
+```text
+T = sum(w_i * cot(pi * min(p_i, input_cap))) / sum(w_j)
+```
+
+The numerator runs over the partitions with a PSAP. The denominator runs over
+every partition that is eligible for the testing unit, with or without a
+compatible variant. For small values this is close to a weighted Bonferroni
+correction: a lone partition PSAP `p` becomes about `p * sum(w_j) / w_i`. A unit
+with one eligible partition keeps its raw PSAP, and an exact zero still gives
+zero. The report records `aggregation_method: weighted_ACAT` and
+`aggregation_input_policy: raw_survival_capped_v1`.
+
+The default input policy is raw survival probabilities. Endpoint and
 raw-versus-mid-p diagnostics are emitted to measure alternatives, but an
 alternative multi-partition policy must be calibrated with real generated
 bundles and matched cohorts before it is adopted. The report metadata and
@@ -605,6 +620,10 @@ lookup value as `PSAP`.
   participants.
 - `build_cohort_report` compares candidates with controls carrying the exact
   same `unit` and `variant_key`, then writes candidate and cohort summaries.
+  It holds the whole cohort in memory, so its request grows with the cohort:
+  16 GB plus 150 MB per affected genome. A genome-wide bundle needs about 108 MB
+  and 4 seconds per genome. Above about 1,100 genomes the request passes 180 GB,
+  so choose a partition with larger nodes.
 
 Dominant heterozygous candidates may use evidence from any configured control
 model. Other candidate models require a matching control model.

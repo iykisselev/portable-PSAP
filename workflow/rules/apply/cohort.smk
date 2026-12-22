@@ -115,6 +115,8 @@ rule build_cohort_report:
         partition_ids=LOOKUP_SOURCE.partition_ids,
         affected_pids=affected_pids,
         affected_sexes=affected_sexes,
+        partition_weights=WORKFLOW_PLAN.report.partition_weights,
+        acat_input_cap=WORKFLOW_PLAN.report.acat_input_cap,
     script:
         str(APPLY_SCRIPT_DIR / "build_cohort_report.R")
 

@@ -5,11 +5,14 @@ from __future__ import annotations
 import csv
 import gzip
 import json
+import math
 from pathlib import Path
 import tempfile
 import unittest
 
-from workflow_test_utils import SNAKEMAKE, command_output, run_workflow
+import yaml
+
+from workflow_test_utils import ROOT, SNAKEMAKE, command_output, run_workflow
 
 
 @unittest.skipUnless(SNAKEMAKE, "Snakemake is required for workflow E2E tests")
@@ -39,6 +42,39 @@ class FullWorkflowFixtureTests(unittest.TestCase):
                 "mid_p_exact_one_adjusted", diagnostics[0]["mid_p_aggregation_status"]
             )
             self.assertGreater(float(diagnostics[0]["mid_p_ACAT_PSAP"]), 0)
+
+    def test_weighted_acat_resolves_the_same_partitions(self) -> None:
+        fixture = ROOT / "tests" / "null_distribution" / "full_acat.run.yaml"
+        manifest = yaml.safe_load(fixture.read_text(encoding="utf-8"))
+        manifest["report"] = {
+            "partition_aggregation": {"weights": {"cds": 0.9, "intronic": 0.1}}
+        }
+        with tempfile.TemporaryDirectory(
+            prefix="portable-psap-weighted-workflow-"
+        ) as temporary:
+            path = Path(temporary) / "weighted.yaml"
+            path.write_text(yaml.safe_dump(manifest), encoding="utf-8")
+            outdir = Path(temporary) / "output"
+            result = run_workflow(path, outdir)
+            self.assertEqual(0, result.returncode, command_output(result)[-6000:])
+            cohort = outdir / "apply" / "acat" / "cohort"
+            with gzip.open(
+                cohort / "cohort_summary.tsv.gz", "rt", encoding="utf-8"
+            ) as handle:
+                (row,) = csv.DictReader(handle, delimiter="\t")
+            metadata = json.loads((cohort / "report_metadata.json").read_text())
+        self.assertEqual("weighted_ACAT", row["aggregation_method"])
+        self.assertEqual("ok", row["aggregation_status"])
+        weights = {"cds": 0.9, "intronic": 0.1}
+        self.assertEqual(weights, metadata["aggregation_partition_weights"])
+        self.assertEqual(0.99, metadata["aggregation_input_cap"])
+        inputs = [
+            (weights[entry["partition_id"]], min(entry["psap"], 0.99))
+            for entry in json.loads(row["partition_psaps_json"])
+        ]
+        statistic = sum(w / math.tan(math.pi * p) for w, p in inputs)
+        expected = 0.5 - math.atan(statistic) / math.pi
+        self.assertAlmostEqual(expected, float(row["PSAP"]), places=9)
 
     def test_two_partition_full_fixture_certifies_and_reports_all_partitions(
         self,

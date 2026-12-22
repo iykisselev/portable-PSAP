@@ -50,15 +50,11 @@ validation_priority <- function(value) {
 
 
 validate_candidate_rows <- function(candidates) {
-  inconsistent <- candidates[, .(
-    pid_count = uniqueN(pid), unit_count = uniqueN(unit),
-    partition_count = uniqueN(partition_id), model_count = uniqueN(model)
-  ), by = candidate_id][
-    pid_count != 1L | unit_count != 1L | partition_count != 1L | model_count != 1L
-  ]
-  if (nrow(inconsistent) > 0L) abort("candidate_id values span multiple patients, units, partitions, or models")
-  inconsistent_variant <- candidates[, .(variant_count = uniqueN(variant_key)), by = candidate_id][variant_count != 1L]
-  if (nrow(inconsistent_variant) > 0L) abort("candidate_id values must identify one variant")
+  distinct <- function(...) uniqueN(candidates, by = c("candidate_id", ...))
+  if (distinct("pid", "unit", "partition_id", "model") != distinct()) {
+    abort("candidate_id values span multiple patients, units, partitions, or models")
+  }
+  if (distinct("variant_key") != distinct()) abort("candidate_id values must identify one variant")
   invisible(candidates)
 }
 

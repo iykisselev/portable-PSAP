@@ -18,6 +18,8 @@ from typing import Callable, Iterable, Mapping
 class ExecutionPolicy:
     """Scheduler mem_mb requests and runtime minutes; input scaling uses GiB.
 
+    ``mem_mb_per_file`` is for steps whose memory follows the number of genomes
+    rather than the size of their compressed inputs.
     Existing allocation values are retained independently of byte-unit naming.
     """
 
@@ -26,6 +28,7 @@ class ExecutionPolicy:
     mem_mb_per_gib: int = 0
     runtime_minutes_per_gib: int = 0
     scale_with_attempt: bool = False
+    mem_mb_per_file: int = 0
 
 
 @dataclass(frozen=True)
@@ -156,12 +159,15 @@ EXECUTION_POLICIES: Mapping[str, ExecutionPolicy] = MappingProxyType(
             runtime_minutes_per_gib=20,
             scale_with_attempt=True,
         ),
+        # Two inputs per affected genome. A genome-wide genome took about 108 MB
+        # (measured on 12, 40 and 100 genomes), so 150 MB leaves some room.
         "build_cohort_report": ExecutionPolicy(
             baseline_mem_mb=16000,
             baseline_runtime_minutes=360,
             mem_mb_per_gib=256,
             runtime_minutes_per_gib=20,
             scale_with_attempt=True,
+            mem_mb_per_file=75,
         ),
         "build_endpoint_diagnostics": ExecutionPolicy(
             baseline_mem_mb=1024, baseline_runtime_minutes=60
@@ -260,10 +266,11 @@ def scaled_value(
 def resource_mem_mb(name: str, input_files: Iterable[object], attempt: int) -> int:
     """Return memory requested for one logical execution policy."""
     policy = execution_policy(name)
+    files = list(input_files)
     return scaled_value(
-        policy.baseline_mem_mb,
+        policy.baseline_mem_mb + policy.mem_mb_per_file * len(files),
         policy.mem_mb_per_gib,
-        input_files,
+        files,
         attempt,
         scale_with_attempt=policy.scale_with_attempt,
     )
